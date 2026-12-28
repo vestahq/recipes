@@ -12,7 +12,9 @@ mkdir -p "$XDG_CONFIG_HOME/vesta"
 git config --global user.name >/dev/null || export GIT_AUTHOR_NAME=ci GIT_AUTHOR_EMAIL=ci@localhost \
   GIT_COMMITTER_NAME=ci GIT_COMMITTER_EMAIL=ci@localhost
 "$bin" cookbook init "$home/cookbook" >/dev/null
-jq -n --arg cb "$home/cookbook" --arg reg "$root/registry" \
+reg=$root/registry
+[[ $mode == allow ]] && reg=$home/empty && mkdir -p "$reg" && echo '{"models":{}}' > "$reg/models.json" # the defaults alone
+jq -n --arg cb "$home/cookbook" --arg reg "$reg" \
   '{name: "ci", cards: ["ci"], cookbook: $cb, registry: $reg, listen: ["127.0.0.1:7799"]}' \
   > "$XDG_CONFIG_HOME/vesta/host.json"
 case $mode in
