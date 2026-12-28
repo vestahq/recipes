@@ -11,7 +11,7 @@
     "vesta": "0.1.0",
     "accuracy": 0.95,
     "silent_stops": 0,
-    "passed": false
+    "passed": true
   },
   "suggest": {
     "at": "2026-12-28",
