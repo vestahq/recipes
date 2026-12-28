@@ -1,0 +1,63 @@
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 5 * * *" # daily: Sybil's Registry and Vesta move under us
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: ci
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch Sybil's Registry at HEAD
+        run: |
+          git clone --depth 1 https://github.com/sybil-solutions/local-ai-registry "$RUNNER_TEMP/sybil"
+          git -C "$RUNNER_TEMP/sybil" log -1 --format='Sybil HEAD %H %cs'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - name: Fetch the latest Vesta release and build Vesta's main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/release"
+          gh release download -R vestahq/vesta -p 'vesta_*_linux_amd64.tar.gz' -O - | tar -xz -C "$RUNNER_TEMP/release"
+          echo "VESTA_RELEASE=$(find "$RUNNER_TEMP/release" -type f -name vesta | head -1)" >> "$GITHUB_ENV"
+          GOBIN="$RUNNER_TEMP/main" go install github.com/vestahq/vesta/cmd/vesta@main
+          echo "VESTA_MAIN=$RUNNER_TEMP/main/vesta" >> "$GITHUB_ENV"
+
+      # Each check runs even when an earlier one failed, so a pull request sees every problem at once.
+      - name: "1. format: Sybil's lab.py check over this registry/ laid on Sybil's"
+        if: ${{ !cancelled() }}
+        run: |
+          python3 ci/check.py overlay "$RUNNER_TEMP/sybil" "$RUNNER_TEMP/overlay"
+          cd "$RUNNER_TEMP/overlay" && python3 lab/lab.py check
+      - name: "2. Vesta load: the latest release"
+        if: ${{ !cancelled() }}
+        run: ci/vesta.sh load "$VESTA_RELEASE"
+      - name: "2. Vesta load: Vesta's main"
+        if: ${{ !cancelled() }}
+        run: ci/vesta.sh load "$VESTA_MAIN"
+      - name: "3. evidence: one per recipe, Probe passed, suggest picked it, proxies equal their reference"
+        if: ${{ !cancelled() }}
+        run: python3 ci/check.py evidence
+      - name: "4. images: under the released Vesta's default images.allow"
+        if: ${{ !cancelled() }}
+        run: |
+          allow=$(ci/vesta.sh allow "$VESTA_RELEASE")
+          echo "images.allow: $(echo $allow)"
+          python3 ci/check.py images $allow
+      - name: "5. clash and drift against Sybil's HEAD"
+        if: ${{ !cancelled() }}
+        run: python3 ci/check.py drift "$RUNNER_TEMP/sybil"
+      - name: "6. upstream candidates (report only)"
+        if: ${{ !cancelled() }}
+        run: python3 ci/check.py upstream "$RUNNER_TEMP/sybil" | tee -a "$GITHUB_STEP_SUMMARY"
